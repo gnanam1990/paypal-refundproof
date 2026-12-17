@@ -160,4 +160,48 @@ describe('served API (next start) and web-process restart', () => {
       await stopProcess(web);
     }
   });
+
+  it('streams a replay Ask answer through the production server', async () => {
+    const web = await startWeb(port, env);
+    try {
+      const login = await call('POST', '/api/auth/login', {
+        body: { email: w.operator.email, password: TEST_PASSWORD },
+      });
+      const cookie = cookieNamed(login.setCookies, 'rp_session').split(';')[0]!;
+      const csrf = login.json.csrfToken as string;
+      const kase = await call('POST', '/api/cases', { cookie, csrf, body: { title: 'Served ask' } });
+      await call('POST', `/api/cases/${kase.json.case.id}/evidence`, {
+        cookie,
+        csrf,
+        body: { kind: 'SUPPORT_MESSAGE', text: 'Never arrived; reach me at pat@example.com' },
+      });
+
+      const intents: string[] = [];
+      for (const question of ['Can I refund this?', 'What happened to the last attempt?']) {
+        const res = await fetch(`${origin}/api/cases/${kase.json.case.id}/ask`, {
+          method: 'POST',
+          headers: { origin, cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+          body: JSON.stringify({ question }),
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toMatch(/^text\/event-stream/);
+        expect(res.headers.get('x-mode')).toBe('replay');
+        expect(res.headers.get('x-fallback-reason')).toBe('no_key');
+        expectSecurityHeaders(res.headers, 'POST ask');
+        const text = await res.text();
+        expect(text).toMatch(/^event: facts\n/);
+        expect(text).toContain('event: program');
+        expect(text).toMatch(/event: done\ndata: .*"mode":"replay"/);
+        expect(text).not.toContain('pat@example.com');
+        intents.push(/"intent":"(\w+)"/.exec(text.slice(text.lastIndexOf('event: done')))![1]!);
+      }
+      expect(intents).toEqual(['readiness', 'attempt']);
+
+      const page = await fetch(`${origin}/cases/${kase.json.case.id}`, { headers: { cookie } });
+      expect(page.status).toBe(200);
+      await page.text();
+    } finally {
+      await stopProcess(web);
+    }
+  });
 });

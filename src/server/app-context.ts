@@ -7,6 +7,7 @@ import {
   OllamaProposalModel,
   type ProposalModel,
 } from '../ai/model';
+import { createAskModel, type AskModel } from '../ai/openui-model';
 import { loadConfig, type AppConfig } from '../config';
 import { EvidenceCipher } from '../crypto/cipher';
 import { createPool } from '../db/pool';
@@ -22,6 +23,17 @@ function buildModel(cfg: AppConfig): ProposalModel | null {
     return new OllamaProposalModel(cfg.REFUNDPROOF_MODEL, cfg.REFUNDPROOF_OLLAMA_ORIGIN);
   if (cfg.REFUNDPROOF_MODEL_PROVIDER === 'local-fixture') return new LocalFixtureProposalModel();
   return null; // BLOCKED_CREDENTIAL: proposals can still be written by hand
+}
+
+/** The Ask panel's layout model. Without both a key and a model name the panel stays in replay mode. */
+function buildAskModel(cfg: AppConfig): AskModel | null {
+  if (!cfg.THESYS_API_KEY || !cfg.MODEL_NAME) return null;
+  return createAskModel({
+    baseUrl: cfg.MODEL_BASE_URL,
+    model: cfg.MODEL_NAME,
+    apiKey: cfg.THESYS_API_KEY,
+    timeoutMs: cfg.ASK_MODEL_TIMEOUT_MS,
+  });
 }
 
 function buildCaptures(cfg: AppConfig, paypal: ReturnType<typeof paypalFromEnv>): CaptureSource | null {
@@ -52,10 +64,12 @@ export function appRuntime() {
         loginRateLimit: cfg.LOGIN_RATE_LIMIT,
         policyVersion: cfg.REFUNDPROOF_POLICY_VERSION,
         modelDeadlineMs: cfg.REFUNDPROOF_MODEL_DEADLINE_MS,
+        askPaceMs: 60,
       },
       model: buildModel(cfg),
       captures: buildCaptures(cfg, paypal),
       paypal,
+      ask: buildAskModel(cfg),
     };
     g.__refundproof = { ctx, handle: createApi(ctx) };
   }

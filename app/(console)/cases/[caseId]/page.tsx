@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../../ui/api';
+import { AskPanel } from '../../../ui/ask-panel';
 import {
   amountText,
   ConfirmButton,
@@ -251,6 +252,7 @@ export default function CaseWorkspace() {
           {op && <Status state={op.state} />}
         </div>
       </div>
+      <AskPanel caseId={data.case.id} />
       <section className="refund-workflow" aria-labelledby="workflow-title">
         <div className="workflow-copy">
           <h2 id="workflow-title">Refund workflow</h2>

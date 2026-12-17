@@ -30,5 +30,13 @@
     "value": "4800",
     "orderId": "STUB-ORDER-0004",
     "payeeMerchantId": "STUBMERCHANT01"
+  },
+  {
+    "captureId": "STUB-CAPTURE-0005",
+    "status": "COMPLETED",
+    "currency": "USD",
+    "value": "750.00",
+    "orderId": "STUB-ORDER-0005",
+    "payeeMerchantId": "STUBMERCHANT01"
   }
 ]

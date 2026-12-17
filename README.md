@@ -100,6 +100,51 @@ not approve or execute the refund.
 
 ![Real local Ollama proposal with verified citations](docs/assets/refundproof-ai-citations.png)
 
+## Ask about a case (OpenUI)
+
+Each case page has an **Ask about this case** panel above the Refund workflow. Ask a question such as "Can I refund
+this?", "Why does this need an admin?", "What happened to the last attempt?" or "Show me exactly what was approved",
+and the panel draws a different screen for each one with [OpenUI](https://github.com/thesysdev/openui).
+
+How it works:
+
+1. `POST /api/cases/:caseId/ask` runs behind the same session, CSRF, tenant and rate-limit checks as every other
+   route. It reads the case through the existing services and computes a readiness checklist in code
+   (`src/services/readiness.ts`): capture status, amount within the capture, evidence, a live approval, the approver
+   role the policy needs, and the operation state.
+2. The model gets short references and states only (`cap1`, `ev1`, `rev2`, `op1`, `APPROVED`, `pass`). It never sees
+   evidence text, amounts, IDs, digests or customer data. It answers in OpenUI Lang, using only the seven components
+   in `src/openui/refund-spec.ts`.
+3. The server checks the whole program before it sends a single line: known components only, exact references, no
+   numbers or links in model text, size limits, and only two actions, which open the existing approval or operation
+   page. A program that fails any check is replaced by a layout built in code.
+4. The browser renders the program with `app/ui/refund-library.tsx`. Every figure on screen (amounts, dates,
+   digests, redacted evidence) comes from the server's case facts, never from the model.
+
+The answer cannot approve, request, send or retry a refund. Those buttons stay in the Refund workflow, and the server
+checks every rule again when they are used.
+
+**Replay mode (no key needed).** Without `THESYS_API_KEY` and `MODEL_NAME`, the panel uses layouts built in code from
+the same facts and labels them "Replay layout (built by code)". This is the default and is what the tests use.
+
+**Live mode.** Set these in the gitignored `.env.local` (a free key comes from
+`npx @openuidev/cli@latest generate-api-key`):
+
+```dotenv
+THESYS_API_KEY=<your key>
+MODEL_NAME=<a model your key can use>
+```
+
+The panel then shows "Layout generated live". If the model is slow or its program fails a check, the panel falls back
+to the replay layout and says why.
+
+To try the admin question locally, set `REFUNDPROOF_CAPTURE_SOURCE=contract-stub`, open a case, attach
+`STUB-CAPTURE-0005` (a labelled 750.00 USD test capture, above the 500.00 USD admin threshold), draft a revision and
+request approval. Each answer has a "View OpenUI Lang" section that shows the exact program the server sent.
+
+Honest limits: the model only picks and arranges components and writes short notes; it cannot add facts. Questions
+outside refunds still get a case overview. Live mode sends the question text to the model provider.
+
 ## Architecture
 
 | Layer         | Implementation                                                                        |
@@ -210,6 +255,7 @@ between local checks, provider proof, hosting, and submission are recorded in
 - [Submission copy and evidence checklist](docs/SUBMISSION.md)
 - [Product and technical build pack](docs/build-pack/START-HERE.md)
 - [PayPal execution decision record](docs/decisions/0007-paypal-execution.md)
+- [Ask about a case decision record](docs/decisions/0008-ask-openui.md)
 
 ## License
 

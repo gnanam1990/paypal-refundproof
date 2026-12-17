@@ -4,6 +4,10 @@ import { z } from 'zod';
  * Server-side configuration. Secrets are read from the environment (a gitignored `.env.local` in development)
  * and never reach the browser bundle: nothing here is prefixed NEXT_PUBLIC_.
  */
+/** An env value left blank (`KEY=`) means unset, so a copied .env.example still loads. */
+const optionalText = (schema: z.ZodString) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 const Env = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REFUNDPROOF_DATA_KEY: z.string().min(1, 'REFUNDPROOF_DATA_KEY is required (32 random bytes, base64)'),
@@ -24,6 +28,17 @@ const Env = z.object({
   /** Capture lookups. 'none' = BLOCKED_CREDENTIAL; 'contract-stub' serves labelled fixtures (never production). */
   REFUNDPROOF_CAPTURE_SOURCE: z.enum(['none', 'contract-stub', 'paypal-sandbox']).default('none'),
   REFUNDPROOF_POLICY_VERSION: z.string().min(1).max(64).default('policy-v1'),
+  /** Ask panel layout model (OpenUI). With no key or no model name the panel runs in replay mode. */
+  THESYS_API_KEY: optionalText(z.string().min(1)),
+  MODEL_NAME: optionalText(z.string().min(1).max(200)),
+  MODEL_BASE_URL: z
+    .string()
+    .url()
+    .refine((u) => /^https:\/\//.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u), {
+      message: 'MODEL_BASE_URL must use https',
+    })
+    .default('https://api.thesys.dev/v1'),
+  ASK_MODEL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
 });
 
 export type AppConfig = z.infer<typeof Env> & { secureCookies: boolean };

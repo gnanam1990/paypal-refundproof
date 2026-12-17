@@ -65,6 +65,82 @@ export async function api<T = Record<string, unknown>>(
   return json as T;
 }
 
+/** One server-sent event from a streaming endpoint. */
+export interface StreamEvent {
+  event: string;
+  data: unknown;
+}
+
+function parseEventBlock(block: string): StreamEvent | null {
+  const event = /^event: (.+)$/m.exec(block)?.[1];
+  const data = /^data: (.+)$/m.exec(block)?.[1];
+  if (!event || data === undefined) return null;
+  try {
+    return { event, data: JSON.parse(data) };
+  } catch {
+    throw new ApiError(200, 'BAD_RESPONSE', 'The server returned an unreadable response.');
+  }
+}
+
+/**
+ * POST with the same session, CSRF and error rules as api(), then yield the server-sent events of a
+ * successful text/event-stream response as they arrive.
+ */
+export async function* postStream(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): AsyncGenerator<StreamEvent> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', ...(csrf ? { 'x-csrf-token': csrf } : {}) },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal,
+    });
+  } catch {
+    if (signal?.aborted) return;
+    throw new OfflineError();
+  }
+  if (!res.ok || !res.body) {
+    let e: { code?: string; message?: string; details?: unknown } = {};
+    try {
+      e = ((await res.json()) as { error?: typeof e }).error ?? {};
+    } catch {
+      // The status alone explains the failure.
+    }
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+    }
+    throw new ApiError(
+      res.status,
+      e.code ?? 'ERROR',
+      e.message ?? `Request failed (${res.status})`,
+      e.details,
+    );
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffer += value;
+      let end: number;
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const parsed = parseEventBlock(buffer.slice(0, end));
+        buffer = buffer.slice(end + 2);
+        if (parsed) yield parsed;
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => undefined);
+  }
+}
+
 export const errorText = (e: unknown) =>
   e instanceof ApiError || e instanceof OfflineError || e instanceof Error
     ? e.message

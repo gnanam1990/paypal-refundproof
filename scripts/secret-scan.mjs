@@ -14,7 +14,7 @@ const RULES = [
   ['bearer-literal', /Authorization:\s*(?:Bearer|Basic)\s+[A-Za-z0-9+/=._-]{24,}/i],
   [
     'env-secret-assignment',
-    /\b(?:PAYPAL_CLIENT_SECRET|ANTHROPIC_API_KEY|REFUNDPROOF_DATA_KEY|SESSION_SECRET)\s*=\s*[^\s<'"$][^\s]{11,}/,
+    /\b(?:PAYPAL_CLIENT_SECRET|ANTHROPIC_API_KEY|REFUNDPROOF_DATA_KEY|SESSION_SECRET|THESYS_API_KEY)\s*=\s*[^\s<'"$][^\s]{11,}/,
   ],
 ];
 // Vendor API schemas contain illustrative sample tokens; they are documentation, not credentials.

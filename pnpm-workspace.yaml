@@ -1,4 +1,6 @@
 allowBuilds:
+  # lang-core's postinstall only sends telemetry; the library works without it.
+  '@openuidev/lang-core': false
   esbuild: true
 overrides:
   # GHSA-g3hv-75wg-m249: no typescript-estree release depends on a patched minimatch yet (latest pins ^10.2.2).
