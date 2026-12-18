@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../../ui/api';
+import { AskPanel } from '../../../ui/ask-panel';
 import {
   amountText,
   ConfirmButton,
@@ -106,6 +107,20 @@ interface Detail {
 }
 
 const LIVE = ['DRAFT', 'REVIEWABLE', 'APPROVED'];
+
+/**
+ * Changes whenever a fact an Ask answer relies on changes, so the panel drops an answer that no longer matches
+ * the case. A reload on focus that changes nothing keeps the answer.
+ */
+function askFactsKey(d: Detail): string {
+  return [
+    d.case.status,
+    d.evidence.length,
+    d.snapshots.length,
+    d.revisions.map((r) => `${r.id}:${r.state}`).join(','),
+    d.operations.map((o) => `${o.id}:${o.state}`).join(','),
+  ].join('|');
+}
 const STALE_MS = 60 * 60_000;
 
 const CORRECTION_TEXT: Record<string, string> = {
@@ -251,6 +266,7 @@ export default function CaseWorkspace() {
           {op && <Status state={op.state} />}
         </div>
       </div>
+      <AskPanel key={askFactsKey(data)} caseId={data.case.id} />
       <section className="refund-workflow" aria-labelledby="workflow-title">
         <div className="workflow-copy">
           <h2 id="workflow-title">Refund workflow</h2>

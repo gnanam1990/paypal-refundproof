@@ -25,10 +25,11 @@ import {
   resumeReconciliation,
 } from '../services/execution';
 import { authorRevision, generateProposal, listCitations, listInvocations } from '../services/proposals';
+import { askCase } from '../services/ask';
 import { healthDetail, liveness } from '../services/health';
 import { listRevisions } from '../services/revisions';
 import type { ApiContext } from './context';
-import { errorResponse, json } from './respond';
+import { errorResponse, eventStream, json, type StreamEvent } from './respond';
 
 export const SESSION_COOKIE = 'rp_session';
 const MAX_BODY_BYTES = 128 * 1024;
@@ -312,6 +313,38 @@ route('POST', '/api/cases/:caseId/revisions', async ({ ctx, actor, params, body 
 route('POST', '/api/cases/:caseId/evidence', async ({ ctx, actor, params, body }) => {
   const { created, ...evidence } = await admitEvidence(ctx.pool, ctx.cipher, actor, params.caseId!, body);
   return json(created ? 201 : 200, { evidence });
+});
+
+// ------------------------------------------------------------------------------------------------ ask
+
+const ASK_LIMIT = 30;
+const ASK_WINDOW_MS = 10 * 60_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Ask a question about one case and stream back an OpenUI program, one statement per event, after the whole
+ * program has been validated. Read-only for every role: the answer can only navigate to existing pages.
+ */
+route('POST', '/api/cases/:caseId/ask', async ({ ctx, actor, params, body }) => {
+  await reserveHit(ctx.pool, `ask:${actor.id}`, ASK_LIMIT, ASK_WINDOW_MS, 'questions');
+  await expireLapsedApprovals(ctx.pool, actor.tenantId);
+  const answer = await askCase({ pool: ctx.pool, model: ctx.ask ?? null }, actor, params.caseId!, body);
+  const pace = ctx.config.askPaceMs ?? 0;
+  async function* events(): AsyncGenerator<StreamEvent> {
+    const outcome = { mode: answer.mode, reason: answer.reason ?? null, intent: answer.intent };
+    yield { event: 'facts', data: { factsDigest: answer.factsDigest, host: answer.host, ...outcome } };
+    const lines = answer.program.split('\n').filter((l) => l.trim() !== '');
+    for (const [i, line] of lines.entries()) {
+      if (i > 0 && pace > 0) await sleep(pace);
+      yield { event: 'program', data: { line } };
+    }
+    yield { event: 'done', data: outcome };
+  }
+  return eventStream(events(), {
+    'x-mode': answer.mode,
+    'x-facts-digest': answer.factsDigest,
+    ...(answer.reason ? { 'x-fallback-reason': answer.reason } : {}),
+  });
 });
 
 route('GET', '/api/cases/:caseId/audit', async ({ ctx, actor, params }) =>

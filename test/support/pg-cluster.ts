@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,20 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+
+/**
+ * Runs `pg_ctl start` with no stdio pipes. On Windows the started server inherits any pipe handles, so execFile
+ * would wait for them to close and never return; the server log already goes to the -l file.
+ */
+function runDetached(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { env, stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('exit', (code) =>
+      code === 0 ? resolve() : reject(new Error(`${cmd} exited with ${code ?? 'a signal'}`)),
+    );
+  });
+}
 
 /** Locate PostgreSQL server binaries: PG_BIN, pg_config, PATH, or Debian/Ubuntu layout (GitHub runners). */
 export function findPgBin(): string {
@@ -22,7 +36,10 @@ export function findPgBin(): string {
       candidates.push(join(root, v, 'bin'));
     }
   }
-  const found = candidates.find((d) => existsSync(join(d, 'initdb')) && existsSync(join(d, 'pg_ctl')));
+  // Windows installs name the binaries initdb.exe and pg_ctl.exe; execFile finds them without the suffix.
+  const has = (dir: string, name: string) =>
+    existsSync(join(dir, name)) || existsSync(join(dir, `${name}.exe`));
+  const found = candidates.find((d) => has(d, 'initdb') && has(d, 'pg_ctl'));
   if (!found) throw new Error('PostgreSQL server binaries (initdb, pg_ctl) not found; set PG_BIN');
   return found;
 }
@@ -61,7 +78,7 @@ export class PgCluster {
   }
 
   private async up() {
-    await run(
+    await runDetached(
       join(this.bin, 'pg_ctl'),
       [
         '-D',
@@ -75,7 +92,7 @@ export class PgCluster {
         `-p ${this.port} -k ${this.dir} -c listen_addresses=127.0.0.1 -c fsync=on -c max_connections=200`,
         'start',
       ],
-      { env: { ...process.env, LC_ALL: 'C' } },
+      { ...process.env, LC_ALL: 'C' },
     );
   }
 

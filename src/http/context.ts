@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { AskModel } from '../ai/openui-model';
 import type { ProposalModel } from '../ai/model';
 import type { EvidenceCipher } from '../crypto/cipher';
 import type { PayPalClient } from '../paypal/client';
@@ -14,6 +15,8 @@ export interface ApiConfig {
   /** Policy version bound into every revision digest. */
   policyVersion?: string;
   modelDeadlineMs?: number;
+  /** Pause between streamed Ask statements so the answer visibly builds up; 0 in tests. */
+  askPaceMs?: number;
 }
 
 export interface ApiContext {
@@ -26,4 +29,6 @@ export interface ApiContext {
   captures?: CaptureSource | null;
   /** PayPal sandbox client; null means no sandbox credential (BLOCKED_CREDENTIAL). */
   paypal?: PayPalClient | null;
+  /** Ask layout model; null or absent means replay mode (code-built screens, no key needed). */
+  ask?: AskModel | null;
 }
