@@ -4,4 +4,7 @@ allowBuilds:
   esbuild: true
 overrides:
   # GHSA-g3hv-75wg-m249: no typescript-estree release depends on a patched minimatch yet (latest pins ^10.2.2).
-  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  # GHSA-3924-r96c-gp9w raised the floor to 11.0.10.
+  minimatch@>=7.0.0 <11.0.10: ^11.0.10
+  # GHSA-w3gc-668g-rf8f and two earlier cross-spawn advisories: eslint still pins 7.0.x.
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
