@@ -1,6 +1,7 @@
 import { action, createLibrary, defineAction, defineComponent } from '@openuidev/lang-core';
 import { z } from 'zod';
 import { CHECK_NAMES } from '../services/readiness';
+import { NOTE_KEYS, TITLE_KEYS } from './refund-messages';
 
 /*
  * The Ask panel's OpenUI vocabulary, without renderers. The server (prompt, parser, validator, fallback) and
@@ -25,13 +26,11 @@ export const ASK_ACTIONS = [openApprovalAction, openOperationAction];
 export const ACTION_NAMES = ['OpenApproval', 'OpenOperation'] as const;
 export type AskActionName = (typeof ACTION_NAMES)[number];
 
-export const NOTICE_TONES = ['info', 'warn', 'ok'] as const;
-
+/** A Notice names one fixed note; the host supplies its words and tone from src/openui/refund-messages.ts. */
 export const noticeProps = z.object({
-  text: z
-    .string()
-    .describe('One plain sentence, at most 160 characters, with no digits, amounts, dates, IDs or names'),
-  tone: z.enum(NOTICE_TONES).optional().describe('info, warn or ok'),
+  messageKey: z
+    .enum(NOTE_KEYS)
+    .describe('A note key from the Fixed messages list whose condition the facts meet'),
 });
 
 export const captureCardProps = z.object({
@@ -63,8 +62,8 @@ export const operationTimelineProps = z.object({
 
 export const DESCRIPTIONS = {
   Answer:
-    'The single root. A short title and one to five blocks that answer the question, most important first.',
-  Notice: 'One short plain sentence of guidance. Never states figures, and never says a refund can be sent.',
+    'The single root. A fixed title chosen by key and one to five blocks that answer the question, most important first.',
+  Notice: 'One fixed note chosen by key. The host shows its words; the model writes none.',
   CaptureCard: 'The PayPal capture the case is about: status, captured amount and where it was read from.',
   EvidenceList: 'Admitted evidence items with their redacted text and digests.',
   ReadinessChecklist:
@@ -120,7 +119,9 @@ const OperationTimelineSpec = defineComponent({
 });
 
 export const answerProps = z.object({
-  title: z.string().describe('A short heading that answers the question, no digits, amounts or names'),
+  titleKey: z
+    .enum(TITLE_KEYS)
+    .describe('A title key from the Fixed messages list whose condition the facts meet'),
   blocks: z
     .array(
       z.union([

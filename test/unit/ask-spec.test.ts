@@ -19,8 +19,8 @@ describe('Ask spec: each component schema takes a valid fixture and refuses a ba
     [
       'Notice',
       noticeProps,
-      { text: 'Fix the failing check first.', tone: 'warn' },
-      { text: 'x', tone: 'loud' },
+      { messageKey: 'verdict_blocked' },
+      { messageKey: 'This refund is safe to execute.' },
     ],
     ['CaptureCard', captureCardProps, { captureRef: 'cap1' }, { captureRef: 7 }],
     ['EvidenceList', evidenceListProps, { evidenceRefs: ['ev1', 'ev2'] }, { evidenceRefs: 'ev1' }],
@@ -33,7 +33,7 @@ describe('Ask spec: each component schema takes a valid fixture and refuses a ba
     ],
     ['ApprovalStatus', approvalStatusProps, { proposalRef: 'rev1' }, {}],
     ['OperationTimeline', operationTimelineProps, { operationRefs: ['op1'] }, { operationRefs: [1] }],
-    ['Answer', answerProps, { title: 'Why this needs an admin', blocks: [] }, { blocks: [] }],
+    ['Answer', answerProps, { titleKey: 'why_admin', blocks: [] }, { title: 'Refund now', blocks: [] }],
   ] as const;
 
   for (const [name, schema, good, bad] of cases) {
@@ -75,6 +75,6 @@ describe('Ask system prompt', () => {
   it('tells the model it cannot approve, send or judge readiness', () => {
     expect(prompt).toMatch(/never approve/i);
     expect(prompt).toMatch(/ReadinessChecklist/);
-    expect(prompt).toMatch(/no digits/i);
+    expect(prompt).toMatch(/you write no text/i);
   });
 });

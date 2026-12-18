@@ -1,5 +1,6 @@
 import type { CheckName } from '../services/readiness';
-import { ASK_ACTIONS, askSpec, type NOTICE_TONES } from './refund-spec';
+import { messagePromptSection, operationNoteKey, type NoteKey, type TitleKey } from './refund-messages';
+import { ASK_ACTIONS, askSpec } from './refund-spec';
 import type { ModelFacts } from './refund-validate';
 
 export {
@@ -12,7 +13,7 @@ export {
 export const SYSTEM_PREAMBLE =
   'You arrange one answer panel for a refund operator who asked a question about one PayPal refund case. ' +
   'Emit only a valid OpenUI Lang program in the provided grammar. Pick the components that answer the question and put the most important first. ' +
-  'Use only the refs and actions present in the facts. Components show every amount, date, ID and digest; your title and Notice use plain words with no digits. ' +
+  'Use only the refs and actions present in the facts. Components show every amount, date, ID and digest. You write no text: the title and every Notice are keys from the Fixed messages list. ' +
   'You never approve, request approval, send, retry or cancel a refund, and you never say whether a refund can go ahead: the ReadinessChecklist, computed by code, says that. ' +
   'Use one root, no URLs, no HTML and no new actions. If you cannot answer from the facts, return an empty result so the host can fall back.';
 
@@ -44,7 +45,7 @@ export function systemPrompt(): string {
       '"Can I refund this?" questions lead with ReadinessChecklist. Approver or admin questions lead with ApprovalStatus. Questions about attempts or PayPal lead with OperationTimeline. "What was approved" questions lead with ProposalSummary and set showDigest to true.',
       'An Answer holds one to five blocks, each component at most once, and at least one block that is not a Notice.',
       'OperationTimeline lists every operation ref in the given order. Every action must be listed in the facts and target a ref from the facts.',
-      'Titles and Notice text have no digits, amounts, dates, IDs or names. Never use @ToAssistant or @OpenUrl.',
+      'Answer takes a title key and Notice takes a note key, each from the Fixed messages list and only when its condition holds for these facts. Never use @ToAssistant or @OpenUrl.',
     ],
   });
   return generated
@@ -52,7 +53,7 @@ export function systemPrompt(): string {
       GENERIC_ACTION_HINT,
       'Props typed `ActionExpression` take exactly one @step from the Actions section.',
     )
-    .replace(GENERIC_ACTION_SECTION, actionSection())
+    .replace(GENERIC_ACTION_SECTION, actionSection() + messagePromptSection())
     .replace(GENERIC_CHOICE_RULE, "- Choose the blocks that best answer this operator's question.");
 }
 
@@ -77,45 +78,32 @@ export function classifyQuestion(question: string): Intent {
   return INTENT_PATTERNS.find(([, re]) => re.test(question))?.[0] ?? 'overview';
 }
 
-type Tone = (typeof NOTICE_TONES)[number];
 type Block = readonly [name: string, expr: string];
 
 const lang = (v: string) => JSON.stringify(v);
 
-function notice(text: string, tone: Tone): Block {
-  return ['note', `Notice(${lang(text)}, ${lang(tone)})`];
+function notice(key: NoteKey): Block {
+  return ['note', `Notice(${lang(key)})`];
 }
 
 function checklist(emphasis?: CheckName): Block {
   return ['checks', `ReadinessChecklist(${emphasis ? lang(emphasis) : ''})`];
 }
 
-function program(title: string, blocks: readonly Block[]): string {
+function program(title: TitleKey, blocks: readonly Block[]): string {
   const root = `root = Answer(${lang(title)}, [${blocks.map(([n]) => n).join(', ')}])`;
   return [root, ...blocks.map(([n, e]) => `${n} = ${e}`)].join('\n');
 }
 
-const VERDICT_TEXT = {
-  READY: {
-    title: 'Every check passes',
-    note: 'Every check passes. Sending still happens only from the refund workflow.',
-    tone: 'ok',
-  },
-  BLOCKED: {
-    title: 'This refund cannot go ahead yet',
-    note: 'At least one check fails. Nothing is sent from this panel.',
-    tone: 'warn',
-  },
-  NOT_YET: {
-    title: 'Some checks are not settled',
-    note: 'Nothing fails, but some checks cannot be settled yet.',
-    tone: 'info',
-  },
-} as const;
+const VERDICT_KEYS = {
+  READY: { title: 'all_checks_pass', note: 'verdict_ready' },
+  BLOCKED: { title: 'cannot_go_ahead_yet', note: 'verdict_blocked' },
+  NOT_YET: { title: 'checks_not_settled', note: 'verdict_not_yet' },
+} as const satisfies Record<ModelFacts['readiness']['verdict'], { title: TitleKey; note: NoteKey }>;
 
 function readinessAnswer(f: ModelFacts): string {
-  const v = VERDICT_TEXT[f.readiness.verdict];
-  const blocks: Block[] = [notice(v.note, v.tone), checklist()];
+  const v = VERDICT_KEYS[f.readiness.verdict];
+  const blocks: Block[] = [notice(v.note), checklist()];
   if (f.capture) blocks.push(['capture', `CaptureCard(${lang(f.capture.ref)})`]);
   if (f.evidence.length > 0) {
     blocks.push(['evidence', `EvidenceList([${f.evidence.map((e) => lang(e.ref)).join(', ')}])`]);
@@ -130,64 +118,32 @@ function approvalBlock(f: ModelFacts, ref: string): Block {
 
 function approverAnswer(f: ModelFacts): string {
   if (!f.proposal) {
-    return program('No approval rule applies yet', [
-      notice('There is no proposal yet, so no approval rule applies.', 'info'),
-      checklist('approver_role'),
-    ]);
+    return program('no_approval_rule_yet', [notice('no_proposal_no_rule'), checklist('approver_role')]);
   }
   const admin = f.proposal.requiredApproverRole === 'ADMIN';
-  return program(admin ? 'Why this refund needs an admin' : 'Who can approve this refund', [
+  return program(admin ? 'why_admin' : 'who_can_approve', [
     approvalBlock(f, f.proposal.ref),
     checklist('approver_role'),
-    admin
-      ? notice('The policy sends this amount to an admin. An approver cannot approve it.', 'info')
-      : notice(
-          'This amount is within the approver limit, so an approver or an admin can approve it.',
-          'info',
-        ),
+    notice(admin ? 'admin_required' : 'approver_can_approve'),
   ]);
 }
-
-const UNKNOWN_OUTCOME =
-  'The outcome is not known yet. RefundProof keeps asking PayPal and will not send again.';
-const OPERATION_NOTE: Record<string, readonly [string, Tone]> = {
-  CONFIRMED: ['PayPal confirmed this refund. Nothing else will be sent for it.', 'ok'],
-  OUTCOME_UNKNOWN: [UNKNOWN_OUTCOME, 'warn'],
-  RECONCILING: [UNKNOWN_OUTCOME, 'warn'],
-  EXHAUSTED: [
-    'Lookups stopped without an answer. Escalate or ask for more lookups on the operation page.',
-    'warn',
-  ],
-  PROVIDER_TERMINAL_NOT_APPLIED: ['PayPal did not apply this refund. No money moved for it.', 'info'],
-  CANCELLED_BEFORE_DISPATCH: ['This refund was cancelled before it was sent. No money moved for it.', 'info'],
-};
 
 function attemptAnswer(f: ModelFacts): string {
   const last = f.operations.at(-1);
   if (!last) {
-    return program('No refund has been sent yet', [
-      notice('Nothing has been sent to PayPal for this case.', 'info'),
-      checklist('operation_state'),
-    ]);
+    return program('no_refund_sent_yet', [notice('nothing_sent'), checklist('operation_state')]);
   }
   const refs = f.operations.map((o) => lang(o.ref)).join(', ');
   const open = f.actions.includes('OpenOperation') ? `, @OpenOperation(${lang(last.ref)})` : '';
-  const [text, tone] = OPERATION_NOTE[last.state] ?? [
-    'This refund is being sent once under a fixed request.',
-    'info',
-  ];
-  return program('What happened to the last attempt', [
+  return program('last_attempt', [
     ['timeline', `OperationTimeline([${refs}]${open})`],
-    notice(text, tone),
+    notice(operationNoteKey(last.state)),
   ]);
 }
 
 function approvedAnswer(f: ModelFacts): string {
   if (!f.proposal) {
-    return program('Nothing has been proposed yet', [
-      notice('There is no proposal on this case yet.', 'info'),
-      checklist('revision_approved'),
-    ]);
+    return program('nothing_proposed_yet', [notice('no_proposal_yet'), checklist('revision_approved')]);
   }
   const ref = f.proposal.ref;
   const blocks: Block[] = [['proposal', `ProposalSummary(${lang(ref)}, true)`], approvalBlock(f, ref)];
@@ -196,19 +152,14 @@ function approvedAnswer(f: ModelFacts): string {
     blocks.push(['evidence', `EvidenceList([${cited.map((e) => lang(e.ref)).join(', ')}])`]);
   }
   if (!f.proposal.approvalLive) {
-    blocks.push(
-      notice(
-        'This proposal has no live approval. The digest shown is what an approver would decide on.',
-        'warn',
-      ),
-    );
+    blocks.push(notice('no_live_approval'));
   }
-  return program(f.proposal.approvalLive ? 'Exactly what was approved' : 'Exactly what was proposed', blocks);
+  return program(f.proposal.approvalLive ? 'exactly_approved' : 'exactly_proposed', blocks);
 }
 
 /**
- * The deterministic program for replay mode and for any live failure. It carries only refs and fixed plain
- * sentences; every figure is bound by host components.
+ * The deterministic program for replay mode and for any live failure. It carries only refs and fixed message
+ * keys; every figure is bound by host components and every sentence comes from src/openui/refund-messages.ts.
  */
 export function fallbackProgram(intent: Intent, f: ModelFacts): string {
   switch (intent) {

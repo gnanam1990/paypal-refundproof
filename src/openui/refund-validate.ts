@@ -1,6 +1,7 @@
 import { createParser } from '@openuidev/lang-core';
 import type { CheckName, CheckStatus, ReadinessVerdict } from '../services/readiness';
-import { askSpec, NOTICE_TONES, type AskActionName } from './refund-spec';
+import { isNoteKey, isTitleKey, NOTE_MESSAGES, TITLE_MESSAGES } from './refund-messages';
+import { askSpec, type AskActionName } from './refund-spec';
 
 /** The facts the model sees: references, states and booleans. No figures, IDs, digests or free text. */
 export interface ModelFacts {
@@ -37,12 +38,6 @@ export const MAX_PROGRAM_CHARS = 12_000;
 const MAX_NODES = 40;
 const MAX_DEPTH = 6;
 const MAX_BLOCKS = 5;
-const MAX_NOTICE_CHARS = 160;
-const MAX_TITLE_CHARS = 80;
-const URL_PATTERN = /(\w+:\/\/|www\.|javascript:|data:|<\s*\/?\s*[a-z])/i;
-/** Model notes explain; only the readiness checks may say whether a refund can go ahead. */
-const PERMISSION_PATTERN =
-  /\b(you (can|may|should) (now )?(refund|approve|send|retry|execute|proceed)|(can|may) (now )?(go ahead|proceed)|(safe|ok|okay|clear|cleared|fine) to (refund|send|approve|execute|retry|proceed|go)|ready to (refund|send|go|execute|proceed|approve))\b/i;
 const BLOCK_COMPONENTS = new Set([
   'Notice',
   'ReadinessChecklist',
@@ -112,21 +107,24 @@ class ProgramChecker {
     if (!allowed.includes(arg.v)) this.fail(`action ${name} targets an unknown ref`);
   }
 
-  /** Short plain text the model may write. Every figure stays with host components. */
-  private plainText(value: unknown, kind: string, max: number): void {
-    const text = typeof value === 'string' ? value.trim() : '';
-    if (text === '') this.fail(`${kind} needs text`);
-    if (text.length > max) this.fail(`${kind} text is too long`);
-    // \p{N} covers digits in every script, so no amount, date or ID slips through.
-    if (/\p{N}/u.test(text)) this.fail(`${kind} text must not contain digits`);
-    if (URL_PATTERN.test(text)) this.fail('text contains a URL or markup');
-    if (text.includes('@')) this.fail(`${kind} text must not contain an address`);
-    if (PERMISSION_PATTERN.test(text)) this.fail(`${kind} text must not say a refund may go ahead`);
+  /**
+   * The model writes no sentence: a title or notice is a key into the code-owned message table, and the key's
+   * condition must hold for this case, so a fixed message can never contradict the computed facts.
+   */
+  private titleKey(value: unknown): void {
+    if (!isTitleKey(value)) return this.fail('title must be one of the fixed messages');
+    if (!TITLE_MESSAGES[value].applies(this.facts)) this.fail(`title ${value} does not apply to this case`);
+  }
+
+  private noteKey(props: Record<string, unknown>): void {
+    const value = props.messageKey;
+    if (!isNoteKey(value)) return this.fail('notice must be one of the fixed messages');
+    if (!NOTE_MESSAGES[value].applies(this.facts)) this.fail(`notice ${value} does not apply to this case`);
   }
 
   private answer(props: Record<string, unknown>, depth: number): void {
     if (depth !== 1) this.fail('Answer must be the root');
-    this.plainText(props.title, 'title', MAX_TITLE_CHARS);
+    this.titleKey(props.titleKey);
     const blocks = Array.isArray(props.blocks) ? props.blocks.filter(isElement) : [];
     if (blocks.length === 0 || blocks.length > MAX_BLOCKS) this.fail(`an answer holds one to five blocks`);
     if (!blocks.some((b) => b.typeName !== 'Notice'))
@@ -145,15 +143,7 @@ class ProgramChecker {
       case 'Answer':
         return this.answer(p, depth);
       case 'Notice':
-        this.plainText(p.text, 'notice', MAX_NOTICE_CHARS);
-        if (
-          p.tone !== undefined &&
-          p.tone !== null &&
-          !(NOTICE_TONES as readonly unknown[]).includes(p.tone)
-        ) {
-          this.fail('notice tone is unknown');
-        }
-        return;
+        return this.noteKey(p);
       case 'ReadinessChecklist':
         return;
       case 'CaptureCard':

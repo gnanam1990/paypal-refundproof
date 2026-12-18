@@ -3,6 +3,7 @@
 import { createLibrary, defineComponent, useTriggerAction } from '@openuidev/react-lang';
 import { createContext, useContext } from 'react';
 import type { AskHostData } from '../../src/openui/host-data';
+import { noteMessage, titleText } from '../../src/openui/refund-messages';
 import {
   answerProps,
   approvalStatusProps,
@@ -18,7 +19,7 @@ import {
 import type { CheckName, CheckStatus } from '../../src/services/readiness';
 import { Digest, Icon, REASONS, Status, when } from './components';
 
-/** The host side of an answer: the facts every component reads, and who wrote the plain-text notes. */
+/** The host side of an answer: the facts every component reads, and who chose the fixed notes. */
 export interface AskView {
   readonly host: AskHostData | null;
   readonly noteAuthor: 'model' | 'code';
@@ -53,11 +54,13 @@ const Notice = defineComponent({
   props: noticeProps,
   component: function NoticeView({ props }) {
     const author = useContext(AskViewContext).noteAuthor;
+    const note = noteMessage(props.messageKey);
+    if (!note) return null;
     return (
-      <p className={`ask-notice ${props.tone ?? 'info'}`}>
-        {props.text}
+      <p className={`ask-notice ${note.tone}`}>
+        {note.text}
         <span className="ask-note-author">
-          {author === 'model' ? 'Note written by the model' : 'Fixed note'}
+          {author === 'model' ? 'Fixed note, chosen by the model' : 'Fixed note'}
         </span>
       </p>
     );
@@ -302,9 +305,10 @@ const Answer = defineComponent({
   description: DESCRIPTIONS.Answer,
   props: answerProps,
   component: function AnswerView({ props, renderNode }) {
+    const title = titleText(props.titleKey) ?? 'Answer';
     return (
-      <section className="ask-answer" aria-label={props.title}>
-        <h3>{props.title}</h3>
+      <section className="ask-answer" aria-label={title}>
+        <h3>{title}</h3>
         {renderNode(props.blocks)}
       </section>
     );

@@ -115,9 +115,11 @@ How it works:
 2. The model gets short references and states only (`cap1`, `ev1`, `rev2`, `op1`, `APPROVED`, `pass`). It never sees
    evidence text, amounts, IDs, digests or customer data. It answers in OpenUI Lang, using only the seven components
    in `src/openui/refund-spec.ts`.
-3. The server checks the whole program before it sends a single line: known components only, exact references, no
-   numbers or links in model text, size limits, and only two actions, which open the existing approval or operation
-   page. A program that fails any check is replaced by a layout built in code.
+3. The server checks the whole program before it sends a single line: known components only, exact references, size
+   limits, and only two actions, which open the existing approval or operation page. The model writes no text: the
+   title and every note are keys into a fixed table in `src/openui/refund-messages.ts`, and a key is refused unless
+   its condition holds for the case (for example, "Every check passes" only when every check passes). A program that
+   fails any check is replaced by a layout built in code.
 4. The browser renders the program with `app/ui/refund-library.tsx`. Every figure on screen (amounts, dates,
    digests, redacted evidence) comes from the server's case facts, never from the model.
 
