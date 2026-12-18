@@ -204,7 +204,7 @@ describe('Ask route', () => {
     const seen: string[] = [];
     const valid: AskModel = async (_system, user) => {
       seen.push(user);
-      return 'root = Answer("Checks for this refund", [c])\nc = ReadinessChecklist("revision_approved")';
+      return 'root = Answer("readiness_checks", [c])\nc = ReadinessChecklist("revision_approved")';
     };
     const op = new TestClient({ ...ctx, ask: valid });
     await op.login(w.operator.email, TEST_PASSWORD);
@@ -225,6 +225,17 @@ describe('Ask route', () => {
     ]) {
       expect(seen[0]).not.toContain(secret);
     }
+  });
+
+  it('falls back to the code-built screen when the model writes its own sentence', async () => {
+    const wordy: AskModel = async () =>
+      'root = Answer("readiness_checks", [c, n])\nc = ReadinessChecklist()\nn = Notice("This refund is safe to execute.")';
+    const op = new TestClient({ ...ctx, ask: wordy });
+    await op.login(w.operator.email, TEST_PASSWORD);
+    const { kase } = await setUpCase(op);
+    const a = await ask(op, kase.id, QUESTIONS.readiness);
+    expect(a.done).toMatchObject({ mode: 'replay', reason: 'invalid_output', intent: 'readiness' });
+    expect(a.program).not.toContain('safe to execute');
   });
 
   it('falls back to the code-built screen when the model tries to act', async () => {

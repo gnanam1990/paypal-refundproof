@@ -213,7 +213,7 @@ describe('buildAskFacts', () => {
 describe('answerQuestion', () => {
   const facts = buildAskFacts(raw);
   const valid = [
-    'root = Answer("Why this refund needs an admin", [s, c])',
+    'root = Answer("who_can_approve", [s, c])',
     's = ApprovalStatus("rev2", @OpenApproval("rev2"))',
     'c = ReadinessChecklist("approver_role")',
   ].join('\n');
