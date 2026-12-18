@@ -125,7 +125,11 @@ export function AskPanel({ caseId }: { caseId: string }) {
         setError('The answer was cut off before it finished. Ask again.');
       }
     } catch (e) {
-      if (!controller.signal.aborted) setError(errorText(e));
+      if (!controller.signal.aborted) {
+        // A failed stream is as incomplete as a cut-off one: never render or show a partial program.
+        setAnswer((a) => (a && a.streaming ? { ...a, host: null, program: '' } : a));
+        setError(errorText(e));
+      }
     } finally {
       if (!controller.signal.aborted) setAnswer((a) => (a ? { ...a, streaming: false } : a));
     }

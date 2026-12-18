@@ -294,4 +294,45 @@ describe('createAskModel', () => {
     });
     await expect(empty('s', 'u')).rejects.toThrow(/no program/);
   });
+
+  it('refuses redirects, so the body is never resent to another host', async () => {
+    let redirect: RequestRedirect | undefined;
+    const model = createAskModel({
+      baseUrl: 'https://x.test',
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 1_000,
+      fetchImpl: async (_url, init) => {
+        redirect = init?.redirect;
+        return new Response(null, { status: 307, headers: { location: 'http://plain.test/' } });
+      },
+    });
+    await expect(model('s', 'u')).rejects.toThrow(/307/);
+    expect(redirect).toBe('manual');
+  });
+
+  it('stops reading an oversized reply that has no content-length, before the stream ends', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(16_384));
+    let pulled = 0;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const model = createAskModel({
+      baseUrl: 'https://x.test',
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 1_000,
+      fetchImpl: async () => new Response(endless),
+    });
+    await expect(model('s', 'u')).rejects.toThrow(/too large/);
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThan(20);
+  });
 });

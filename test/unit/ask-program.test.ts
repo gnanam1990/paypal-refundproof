@@ -144,7 +144,15 @@ describe('validateProgram', () => {
   });
 
   it('rejects model text that says a refund may go ahead', () => {
-    for (const claim of ['You can now send this refund.', 'It can go ahead.', 'This is safe to refund.']) {
+    for (const claim of [
+      'You can now send this refund.',
+      'It can go ahead.',
+      'This is safe to refund.',
+      'This refund is safe to execute.',
+      'You may proceed.',
+      'It is clear to send.',
+      'This is ready to execute.',
+    ]) {
       expect(errorsOf(ok.replace('The amount is above the approver limit.', claim))).toContain(
         'notice text must not say a refund may go ahead',
       );

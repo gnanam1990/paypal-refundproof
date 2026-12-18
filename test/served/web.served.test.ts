@@ -162,7 +162,8 @@ describe('served API (next start) and web-process restart', () => {
   });
 
   it('streams a replay Ask answer through the production server', async () => {
-    const web = await startWeb(port, env);
+    // Blank the Ask provider so exported live credentials cannot turn this replay test into a live call.
+    const web = await startWeb(port, { ...env, THESYS_API_KEY: '', MODEL_NAME: '' });
     try {
       const login = await call('POST', '/api/auth/login', {
         body: { email: w.operator.email, password: TEST_PASSWORD },

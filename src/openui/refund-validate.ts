@@ -42,7 +42,7 @@ const MAX_TITLE_CHARS = 80;
 const URL_PATTERN = /(\w+:\/\/|www\.|javascript:|data:|<\s*\/?\s*[a-z])/i;
 /** Model notes explain; only the readiness checks may say whether a refund can go ahead. */
 const PERMISSION_PATTERN =
-  /\b(you (can|may|should) (now )?(refund|approve|send|retry|execute)|(can|may) (now )?go ahead|safe to (refund|send|approve)|ready to (refund|send|go))\b/i;
+  /\b(you (can|may|should) (now )?(refund|approve|send|retry|execute|proceed)|(can|may) (now )?(go ahead|proceed)|(safe|ok|okay|clear|cleared|fine) to (refund|send|approve|execute|retry|proceed|go)|ready to (refund|send|go|execute|proceed|approve))\b/i;
 const BLOCK_COMPONENTS = new Set([
   'Notice',
   'ReadinessChecklist',
